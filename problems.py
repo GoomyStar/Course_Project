@@ -77,7 +77,11 @@ class Problem:
       return str(state)
  
  
-class TicTacToe:
+class TicTacToe(Problem):
+   # hand-picked weights for the heuristic (used by Minimax / Greedy search)
+   HEURISTIC_WEIGHTS = {
+      'shared': {'two': 3.0, 'center': 1.0},
+   }
    def __init__(self):
       self.state = np.zeros((3,3))      
       self.ticks=-1      
@@ -102,8 +106,41 @@ class TicTacToe:
    def getSuccessor(self, move, state):
       mark = move[0]
       loc = move[1]
+      # copy first so the original board is never changed (search needs this)
+      state = state.copy()
       state[loc] = mark
       return state
+   def getFeatures(self, state, player, featureSet='shared'):
+      mark = 1
+      if player != 0:
+         mark = -1
+      # lines (3 rows, 3 columns, 2 diagonals) written as lists of cells
+      lines = []
+      for i in range(3):
+         lines.append([(i,0),(i,1),(i,2)])
+         lines.append([(0,i),(1,i),(2,i)])
+      lines.append([(0,0),(1,1),(2,2)])
+      lines.append([(0,2),(1,1),(2,0)])
+      # count lines where I hold two cells and the third is empty, minus the same for the opponent
+      myTwo = 0
+      theirTwo = 0
+      for line in lines:
+         mine = 0
+         theirs = 0
+         for cell in line:
+            if state[cell] == mark:
+               mine = mine + 1
+            if state[cell] == -mark:
+               theirs = theirs + 1
+         if mine == 2 and theirs == 0:
+            myTwo = myTwo + 1
+         if theirs == 2 and mine == 0:
+            theirTwo = theirTwo + 1
+      # scale to roughly [-1, 1] so the weights are comparable
+      return {
+         'two': float(myTwo - theirTwo) / 2.0,
+         'center': float(state[1,1] * mark),
+      }
    def doMove(self,move):
       self.state = self.getSuccessor(move,self.state)
       self.ticks+=1
