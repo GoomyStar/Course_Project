@@ -547,10 +547,9 @@ class Wallz(Problem):
          moves.append((0, nr, nc))
       return moves
    def _bfsPath(self, state, player):
-      # breadth-first search from the pawn to its goal row. Returns the list of squares
-      # on a shortest path (start square first), or None if the goal can't be reached.
-      # Speed: H and V are turned into plain lists ONCE here (not once per step), and the
-      # visited squares are kept in a set so "have I been here?" is a fast lookup.
+      # BFS from the pawn to its goal row. Returns the squares on a shortest path
+      # (start first), or None if the goal is unreachable.
+      # Speed: H and V become lists once per call, and visited squares live in a dict.
       N = self.N
       H = self._H(state).tolist()
       V = self._V(state).tolist()
@@ -630,10 +629,9 @@ class Wallz(Problem):
       V = self._V(state)
       N = self.N
 
-      # Speed: a new wall can only cut a pawn off from its goal if it blocks every route.
-      # So find ONE shortest path for each pawn now. A wall that blocks no step of that path
-      # leaves the path open, so it is legal without any more searching. Only walls that
-      # touch a path step need the full "can still reach the goal" check.
+      # Speed: a wall can only trap a pawn if it blocks every route, so find one shortest
+      # path per pawn first. A wall that misses both paths is legal with no more searching;
+      # only walls touching a path get the full reachability check.
       paths = [self._pathEdges(self._bfsPath(state, 0)), self._pathEdges(self._bfsPath(state, 1))]
 
       for r in range(N - 1):
