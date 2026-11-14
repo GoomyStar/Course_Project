@@ -608,18 +608,6 @@ class Wallz(Problem):
       if path is None:
          return None
       return len(path) - 1
-   def _pathEdges(self, path):
-      # the steps along a path, each written as (smaller square, larger square) so a
-      # step is the same whichever way it is walked
-      edges = set()
-      for k in range(len(path) - 1):
-         a = path[k]
-         b = path[k + 1]
-         if a < b:
-            edges.add((a, b))
-         else:
-            edges.add((b, a))
-      return edges
    def _wallMoves(self, state, player):
       moves = []
       if state[4 + player] <= 0:
@@ -629,14 +617,9 @@ class Wallz(Problem):
       V = self._V(state)
       N = self.N
 
-      # Speed: a wall can only trap a pawn if it blocks every route, so find one shortest
-      # path per pawn first. A wall that misses both paths is legal with no more searching;
-      # only walls touching a path get the full reachability check.
-      paths = [self._pathEdges(self._bfsPath(state, 0)), self._pathEdges(self._bfsPath(state, 1))]
-
       for r in range(N - 1):
          for c in range(N - 1):
-            # horizontal wall under (r, c): blocks the up/down steps in columns c and c+1
+            # horizontal wall under (r, c)
             ok = True
             if H[r][c] == 1 or V[r][c] == 1:
                ok = False                   # spot taken, or crosses a vertical wall
@@ -645,8 +628,9 @@ class Wallz(Problem):
             if c < N - 2 and H[r][c + 1] == 1:
                ok = False                   # overlaps the wall to its right
             if ok:
-               blocked = [((r, c), (r + 1, c)), ((r, c + 1), (r + 1, c + 1))]
-               if self._wallLeavesGoals(state, paths, blocked, 1, r, c):
+               test = state.copy()
+               self._H(test)[r][c] = 1
+               if self.shortestPath(test, 0) is not None and self.shortestPath(test, 1) is not None:
                   moves.append((1, r, c))
 
             # vertical wall right of (r, c): the same idea, turned 90 degrees
@@ -658,28 +642,11 @@ class Wallz(Problem):
             if r < N - 2 and V[r + 1][c] == 1:
                ok = False                   # overlaps the wall below it
             if ok:
-               blocked = [((r, c), (r, c + 1)), ((r + 1, c), (r + 1, c + 1))]
-               if self._wallLeavesGoals(state, paths, blocked, 2, r, c):
+               test = state.copy()
+               self._V(test)[r][c] = 1
+               if self.shortestPath(test, 0) is not None and self.shortestPath(test, 1) is not None:
                   moves.append((2, r, c))
       return moves
-   def _wallLeavesGoals(self, state, paths, blocked, kind, r, c):
-      # True if placing this wall still lets BOTH pawns reach their goal rows.
-      # `blocked` = the two pawn steps the wall would block, `paths` = each pawn's current path steps.
-      touches0 = blocked[0] in paths[0] or blocked[1] in paths[0]
-      touches1 = blocked[0] in paths[1] or blocked[1] in paths[1]
-      if not touches0 and not touches1:
-         return True                        # both current paths stay open
-      test = state.copy()
-      if kind == 1:
-         self._H(test)[r][c] = 1
-      else:
-         self._V(test)[r][c] = 1
-      # only a pawn whose path was touched needs re-checking
-      if touches0 and self._bfsPath(test, 0) is None:
-         return False
-      if touches1 and self._bfsPath(test, 1) is None:
-         return False
-      return True
    def getLegalMoves(self, state=None):
       if state is None:
          state = self.state
