@@ -350,3 +350,78 @@ class GreedyBestFirstAgent(TimeAgent):
 
 
 '''class AQL(TimeAgent):'''
+'''
+## Approximate Q-Learning: Formula Pseudocode
+
+**Definitions**
+
+```
+φ(s)         = feature vector of state s, length n
+w_a          = weight vector for action a, length n
+Q(s, a)      = w_a · φ(s)
+max_a' Q(s', a') = max over a' of ( w_a' · φ(s') )
+```
+
+**Hyperparameters**
+
+```
+γ        = 0.99
+α_0      = 0.1,    α_target = 0.00001,    N_α = 40000
+ε_0      = 1.0,    ε_target = 0.0001,     N_ε = 40000
+
+α_decay  = (α_target / α_0)^(1 / N_α)
+ε_decay  = (ε_target / ε_0)^(1 / N_ε)
+```
+
+**Initialize**
+
+```
+for each action a:
+    w_a ← small random values (or zeros)
+α ← α_0
+ε ← ε_0
+```
+
+**Main loop**
+
+```
+for each episode:
+
+    if α ≥ α_target:  α ← α · α_decay
+    if ε ≥ ε_target:  ε ← ε · ε_decay
+
+    s ← start state
+
+    repeat until terminal:
+
+        # 1. Choose action (ε-greedy)
+        with probability ε:   a ← random action
+        otherwise:            a ← argmax_a' Q(s, a')
+
+        # 2. Take action, observe result
+        (s', r) ← step(s, a)
+
+        # 3. Compute TD target
+        if s' is terminal:
+            target ← r
+        else:
+            target ← r + γ · max_a' Q(s', a')
+
+        # 4. Compute TD error
+        δ ← target − Q(s, a)
+
+        # 5. Update weights of the chosen action only
+        w_a ← w_a + α · δ · φ(s)
+
+        # 6. Advance
+        s ← s'
+```
+
+**Core update (compared with tabular)**
+
+```
+Tabular:       Q(s,a) ← (1 − α) · Q(s,a) + α · [ r + γ · max_a' Q(s',a') ]
+
+Approximate:   w_a ← w_a + α · [ r + γ · max_a' w_a'·φ(s') − w_a·φ(s) ] · φ(s)
+```
+'''
