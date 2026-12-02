@@ -349,79 +349,68 @@ class GreedyBestFirstAgent(TimeAgent):
     return fallback
 
 
-'''class AQL(TimeAgent):'''
 '''
-## Approximate Q-Learning: Formula Pseudocode
+Approximate Q-Learning:
 
-**Definitions**
+    s'         = problem.getSuccessor(a, s)
+    φ(s', p)   = problem.getFeatures(s', p, featureSet)    p = player who is moving in s
+    Q(s, a)    = w · φ(s', p)          (if s' is terminal, Q(s, a) = r exactly)
 
-```
-φ(s)         = feature vector of state s, length n
-w_a          = weight vector for action a, length n
-Q(s, a)      = w_a · φ(s)
-max_a' Q(s', a') = max over a' of ( w_a' · φ(s') )
-```
+Hyperparameters
+    γ = 0.99
+    α_0 = 0.1,  α_target = 0.00001,  N_α = 40000
+    ε_0 = 1.0,  ε_target = 0.0001,   N_ε = 40000
+    α_decay = (α_target / α_0)^(1 / N_α)        ε_decay = (ε_target / ε_0)^(1 / N_ε)
 
-**Hyperparameters**
+Initialize
+    w_k ← 0 for every feature k;  α ← α_0;  ε ← ε_0
 
-```
-γ        = 0.99
-α_0      = 0.1,    α_target = 0.00001,    N_α = 40000
-ε_0      = 1.0,    ε_target = 0.0001,     N_ε = 40000
+Main loop (self-play: the same weights play both sides)
+    for each episode:
+        if α ≥ α_target: α ← α · α_decay
+        if ε ≥ ε_target: ε ← ε · ε_decay
+        s ← start state
+        repeat until terminal:
+            p ← problem.getCurrentPlayer(s)                  (not simply alternating: Mancala extra turns)
 
-α_decay  = (α_target / α_0)^(1 / N_α)
-ε_decay  = (ε_target / ε_0)^(1 / N_ε)
-```
+            # 1. choose action (ε-greedy)
+            with probability ε:  a ← random legal move
+            otherwise:           a ← argmax_a' Q(s, a')       (ties broken randomly)
 
-**Initialize**
+            # 2. take action, observe result
+            s' ← getSuccessor(a, s)
 
-```
-for each action a:
-    w_a ← small random values (or zeros)
-α ← α_0
-ε ← ε_0
-```
+            # 3. TD target, always from p's point of view
+            if s' is terminal:   target ← r        r = +1 p won, -1 p lost, 0 draw
+            else:
+                q ← getCurrentPlayer(s')
+                best ← max_a'' Q(s', a'')                    (computed for player q)
+                if q == p:  target ← γ · best                (p moves again)
+                else:       target ← γ · (−best)             (zero-sum: opponent's gain is my loss)
 
-**Main loop**
+            # 4. TD error and 5. update (skipped when s' is terminal: its value r is exact)
+            δ ← target − Q(s, a)
+            w_k ← w_k + α · δ · φ_k(s', p)   for every feature k
+            s ← s'
 
-```
-for each episode:
+    Core update (compared with tabular)
+        Tabular:       Q(s,a) ← (1 − α) Q(s,a) + α [ r + γ max Q(s',a') ]
+        Approximate:   w ← w + α [ target − w·φ(s',p) ] φ(s',p)
 
-    if α ≥ α_target:  α ← α · α_decay
-    if ε ≥ ε_target:  ε ← ε · ε_decay
-
-    s ← start state
-
-    repeat until terminal:
-
-        # 1. Choose action (ε-greedy)
-        with probability ε:   a ← random action
-        otherwise:            a ← argmax_a' Q(s, a')
-
-        # 2. Take action, observe result
-        (s', r) ← step(s, a)
-
-        # 3. Compute TD target
-        if s' is terminal:
-            target ← r
-        else:
-            target ← r + γ · max_a' Q(s', a')
-
-        # 4. Compute TD error
-        δ ← target − Q(s, a)
-
-        # 5. Update weights of the chosen action only
-        w_a ← w_a + α · δ · φ(s)
-
-        # 6. Advance
-        s ← s'
-```
-
-**Core update (compared with tabular)**
-
-```
-Tabular:       Q(s,a) ← (1 − α) · Q(s,a) + α · [ r + γ · max_a' Q(s',a') ]
-
-Approximate:   w_a ← w_a + α · [ r + γ · max_a' w_a'·φ(s') − w_a·φ(s) ] · φ(s)
-```
+After training, chooseMove plays greedily (ε = 0). The agent also has evaluate(problem, state,
+player), so it can be passed as `evaluator=` to MinimaxAgent / GreedyBestFirstAgent to use
+the learned weights instead of the hand-picked ones.
 '''
+
+
+class ApproximateQAgent(TimeAgent):
+  '''Approximate Q-Learning with a single shared weight vector over the problem's features
+  (see the pseudocode above).
+
+  Typical use:
+      agent = ApproximateQAgent(featureSet='shared', seed=0)
+      agent.train(lambda: ConnectFour(), episodes=20000)
+      agent.save("c4_weights.json")
+      Game(ConnectFour(), agent, RandomAgent()).playGame()
+
+  For Wallz use a smaller board while training, e.g. lambda: Wallz(size=5, walls=3, maxPlies=60).'''
