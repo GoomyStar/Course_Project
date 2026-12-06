@@ -69,7 +69,7 @@ Agents:
 RandomAgent             (Given)
 MinimaxAgent            depth-limited Minimax (Lecture VIII / Minimax Alpha-beta pruning),
 GreedyBestFirstAgent    Greedy Best-First Search (Lecture VII / Wikipedia "Best-first search")
-ApproximateQAgent       (Work in Progress)
+AQL                     (self-play, linear Q-function over problem features)
 '''
 
 import heapq
@@ -290,7 +290,7 @@ class GreedyBestFirstAgent(TimeAgent):
               first, the root move whose child has the best heuristic value.
 
   evaluator: anything with evaluate(problem, state, player). Pass a trained
-  ApproximateQAgent here to MIX greedy search with the learned Q-function
+  AQL here to MIX greedy search with the learned Q-function
   (heuristic = learned weights instead of hand-picked ones).'''
   def __init__(self, nodeBudget=300, featureSet='shared', evaluator=None):
     super().__init__()
@@ -403,14 +403,70 @@ the learned weights instead of the hand-picked ones.
 '''
 
 
-class ApproximateQAgent(TimeAgent):
+class AQL(TimeAgent):
   '''Approximate Q-Learning with a single shared weight vector over the problem's features
   (see the pseudocode above).
 
   Typical use:
-      agent = ApproximateQAgent(featureSet='shared', seed=0)
+      agent = AQL(featureSet='shared', seed=0)
       agent.train(lambda: ConnectFour(), episodes=20000)
       agent.save("c4_weights.json")
       Game(ConnectFour(), agent, RandomAgent()).playGame()
 
   For Wallz use a smaller board while training, e.g. lambda: Wallz(size=5, walls=3, maxPlies=60).'''
+
+  GAMMA = 0.99
+  ALPHA_0 = 0.1
+  ALPHA_TARGET = 0.00001
+  EPS_0 = 1.0
+  EPS_TARGET = 0.0001
+  DECAY_EPISODES = 40000     # N_alpha = N_eps; a shorter training run anneals over its own length
+
+  def __init__(self, featureSet='shared', seed=None, weights=None):
+    super().__init__()
+    self.featureSet = featureSet
+    self.weights = {}
+    if weights is not None:
+      self.weights = dict(weights)
+    self.rng = random.Random(seed)
+    self.alpha = self.ALPHA_0
+    self.epsilon = self.EPS_0
+    self.trained = False
+  def __str__(self):
+    return "AQL(" + self.featureSet + ")"
+
+  def evaluate(self, problem, state, player):
+    # w . phi(state, player)  -- also lets this agent be used as `evaluator=` elsewhere
+    f = problem.getFeatures(state, player, self.featureSet)
+    total = 0.0
+    for k in f:
+      total = total + self.weights.get(k, 0.0) * f[k]
+    return total
+
+  def _q(self, problem, state, move):
+    # Q(s, a) = w . phi(s', p), or the exact reward r if s' is terminal
+    p = problem.getCurrentPlayer(state)
+    child = problem.getSuccessor(move, state)
+    if problem.isTerminal(child):
+      return problem.utility(p, child), child
+    return self.evaluate(problem, child, p), child
+
+  def _bestMoves(self, problem, state):
+    best = -math.inf
+    bestMoves = []
+    for m in problem.getLegalMoves(state):
+      q = self._q(problem, state, m)[0]
+      if q > best + EPS:
+        best = q
+        bestMoves = [m]
+      elif abs(q - best) <= EPS:
+        bestMoves.append(m)
+    return best, bestMoves
+
+  def chooseMove(self, problem):
+    # greedy play (epsilon = 0), ties broken randomly
+    state = problem.state
+    best, bestMoves = self._bestMoves(problem, state)
+    self.nodes += len(problem.getLegalMoves(state))
+    self.lastValue = best
+    return self.rng.choice(bestMoves)
