@@ -70,6 +70,8 @@ RandomAgent             (Given)
 MinimaxAgent            depth-limited Minimax (Lecture VIII / Minimax Alpha-beta pruning),
 GreedyBestFirstAgent    Greedy Best-First Search (Lecture VII / Wikipedia "Best-first search")
 AQL                     (self-play, linear Q-function over problem features)
+AdaptiveAQLAgent        AQL agent that, every turn of its own, asks a Minimax agent which helper
+                        (AQL / Minimax / Greedy Best-First) suits the current position
 '''
 
 import heapq
@@ -521,3 +523,81 @@ class AQL(TimeAgent):
     self.featureSet = data["featureSet"]
     self.weights = data["weights"]
     self.trained = True
+
+
+class AdaptiveAQLAgent(TimeAgent):
+  '''Approximate Q-Learning agent that, on its own turns, CHECKS with a Minimax agent which
+  helper algorithm is the most appropriate for the problem in front of it.
+
+  The check (see _pickHelper):
+    1. Ask Minimax for its response: its best move and the value it assigns to it.
+    2. Minimax sees a forced win/loss (|value| >= WIN_SCORE)  -> use 'minimax'
+         (the search is exact there, a learned linear value function can miss tactics).
+    3. Minimax and the AQL agent pick the same move            -> use 'aql'
+         (two independent opinions agree, so the cheap learned policy is enough).
+    4. They disagree and the problem has a narrow branching factor
+         (<= wideBranching legal moves)                       -> use 'minimax'
+         (shallow search is reliable on narrow trees).
+    5. They disagree and the branching factor is wide (e.g. Wallz)
+                                                              -> use 'greedy'
+         (best-first search with the learned Q-function as its heuristic: it only expands
+          promising lines instead of every branch).
+  '''
+
+  def __init__(self, aql, minimax=None, greedy=None, checkEvery=1, wideBranching=30,
+               verbose=False):
+    super().__init__()
+    self.aql = aql
+    if minimax is None:
+      minimax = MinimaxAgent(depth=3, featureSet=aql.featureSet)
+    self.minimax = minimax
+    if greedy is None:
+      greedy = GreedyBestFirstAgent(nodeBudget=200, featureSet=aql.featureSet,
+                                        evaluator=aql)
+    self.greedy = greedy
+    self.checkEvery = max(1, checkEvery)
+    self.wideBranching = wideBranching
+    self.verbose = verbose
+    self.turns = 0                    # turns this agent has played so far
+    self.helper = 'aql'               # helper currently in use
+    self.log = []
+    self.helperCounts = {'aql': 0, 'minimax': 0, 'greedy': 0}
+  def __str__(self):
+    return "AdaptiveAQL(" + str(self.aql) + " + " + str(self.minimax) + ")"
+
+  def _pickHelper(self, problem):
+    # The Minimax agent's response for the current position
+    mmMove = self.minimax.getMove(problem)
+    mmValue = self.minimax.lastValue
+    aqlMove = self.aql.getMove(problem)
+    if abs(mmValue) >= WIN_SCORE:
+      helper = 'minimax'
+    elif aqlMove == mmMove:
+      helper = 'aql'
+    elif len(problem.getLegalMoves()) <= self.wideBranching:
+      helper = 'minimax'
+    else:
+      helper = 'greedy'
+    self.log.append((self.turns, helper, mmValue, mmMove, aqlMove))
+    if self.verbose:
+      print(f"  [AQL check, turn {self.turns}] minimax value={mmValue:.2f} "
+            f"minimax move={mmMove} aql move={aqlMove} -> helper: {helper}")
+    return helper, mmMove, aqlMove
+
+  def chooseMove(self, problem):
+    move = None
+    if self.turns % self.checkEvery == 0:
+      self.helper, mmMove, aqlMove = self._pickHelper(problem)
+      # the check already computed these moves, so reuse them instead of searching twice
+      if self.helper == 'minimax':
+        move = mmMove
+      elif self.helper == 'aql':
+        move = aqlMove
+    if move is None:
+      agent = {'aql': self.aql, 'minimax': self.minimax, 'greedy': self.greedy}[self.helper]
+      move = agent.getMove(problem)
+    self.helperCounts[self.helper] += 1
+    self.turns += 1
+    # count the work done by every helper that was consulted
+    self.nodes = self.minimax.nodes + self.aql.nodes + self.greedy.nodes
+    return move
