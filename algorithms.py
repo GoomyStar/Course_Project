@@ -463,6 +463,45 @@ class AQL(TimeAgent):
         bestMoves.append(m)
     return best, bestMoves
 
+  def train(self, problemFactory, episodes=1000, verbose=False):
+    '''Self-play Approximate Q-Learning (see the pseudocode above).
+    problemFactory: a function returning a fresh problem, e.g. lambda: ConnectFour()'''
+    horizon = min(self.DECAY_EPISODES, episodes)
+    alphaDecay = (self.ALPHA_TARGET / self.ALPHA_0) ** (1.0 / horizon)
+    epsDecay = (self.EPS_TARGET / self.EPS_0) ** (1.0 / horizon)
+    for ep in range(episodes):
+      if self.alpha >= self.ALPHA_TARGET:
+        self.alpha = self.alpha * alphaDecay
+      if self.epsilon >= self.EPS_TARGET:
+        self.epsilon = self.epsilon * epsDecay
+      problem = problemFactory()
+      s = problem.state
+      while not problem.isTerminal(s):
+        p = problem.getCurrentPlayer(s)
+        moves = problem.getLegalMoves(s)
+        if self.rng.random() < self.epsilon:
+          a = self.rng.choice(moves)
+        else:
+          a = self.rng.choice(self._bestMoves(problem, s)[1])
+        s2 = problem.getSuccessor(a, s)
+        if problem.isTerminal(s2):
+          s = s2                      # value of a terminal child is exact: no update
+          continue
+        q = problem.getCurrentPlayer(s2)
+        best = self._bestMoves(problem, s2)[0]
+        if q == p:
+          target = self.GAMMA * best
+        else:
+          target = self.GAMMA * (-best)
+        phi = problem.getFeatures(s2, p, self.featureSet)
+        delta = target - self.evaluate(problem, s2, p)
+        for k in phi:
+          self.weights[k] = float(self.weights.get(k, 0.0) + self.alpha * delta * phi[k])
+        s = s2
+      if verbose and (ep + 1) % max(1, episodes // 10) == 0:
+        print("episode", ep + 1, "weights", self.weights)
+    self.trained = True
+
   def chooseMove(self, problem):
     # greedy play (epsilon = 0), ties broken randomly
     state = problem.state
@@ -470,3 +509,15 @@ class AQL(TimeAgent):
     self.nodes += len(problem.getLegalMoves(state))
     self.lastValue = best
     return self.rng.choice(bestMoves)
+
+  def save(self, path):
+    import json
+    with open(path, "w") as fh:
+      json.dump({"featureSet": self.featureSet, "weights": self.weights}, fh)
+  def load(self, path):
+    import json
+    with open(path) as fh:
+      data = json.load(fh)
+    self.featureSet = data["featureSet"]
+    self.weights = data["weights"]
+    self.trained = True
